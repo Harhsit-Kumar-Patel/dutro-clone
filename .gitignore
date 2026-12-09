@@ -1,0 +1,10 @@
+node_modules
+dist
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+.vercel
+
+# Screenshots from the crawl of the original product; may show real data. Kept locally only.
+docs/crawl/screens/
