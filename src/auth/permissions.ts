@@ -49,7 +49,24 @@ export const LANDSCAPES: Record<string, string[]> = {
   'Department Landscape': ['Discovery', 'Vendors', 'Evidence Bank'],
   'Risk Landscape': ['Gap Analysis', 'Risk Register', 'Reports'],
   'Trust Landscape': ['Compliance Log', 'Policy Centre', 'Regulatory Intelligence'],
-  'Consent Landscape': ['Cookie Consent', 'Universal Consent'],
+  'Consent Landscape': [
+    // Cookie Consent sidebar
+    'Cookie Consent › Dashboard',
+    'Cookie Consent › Scans',
+    'Cookie Consent › Inventory',
+    'Cookie Consent › Consent testing',
+    'Cookie Consent › Banner Design',
+    'Cookie Consent › Cookie Policy',
+    'Cookie Consent › Consent Ledger',
+    'Cookie Consent › Integrations',
+    'Cookie Consent › Releases',
+    'Cookie Consent › Domain Settings',
+    // Universal Consent tabs
+    'Universal Consent › Purposes & data',
+    'Universal Consent › Privacy notices',
+    'Universal Consent › Collection points',
+    'Universal Consent › Consent ledger',
+  ],
   Administration: ['Admin Panel', 'Projects', 'Users', 'Prompts', 'Pending case laws'],
 };
 
