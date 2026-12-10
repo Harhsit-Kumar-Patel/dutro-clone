@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Clock } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Clock } from 'lucide-react';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 import { useAuth } from '../auth/useAuth';
 import { toast } from '../toast/toast';
 import { CAPABILITY_CONTEXT, LANDSCAPES } from '../auth/permissions';
 import { fmtDate } from '../lib/util';
+import clsx from 'clsx';
 import { Button, Field, Input, Modal, Select, Textarea } from './ui';
 
 /** Every access request is approved by the Enterprise Admin (a fuller hierarchy comes later). */
@@ -97,7 +98,7 @@ export function AccessRequestModal() {
             <Input value={landscape} readOnly className="bg-soft" aria-label="Landscape" />
           ) : (
             <>
-              <Select value={landscape} onChange={(e) => setLandscape(e.target.value)} aria-label="Landscape">
+              <Select value={landscape} onChange={(e) => { setLandscape(e.target.value); setScreen(""); }} aria-label="Landscape">
                 <option value="">Select landscape…</option>
                 {Object.keys(LANDSCAPES).map((l) => (
                   <option key={l}>{l}</option>
@@ -112,12 +113,7 @@ export function AccessRequestModal() {
             <Input value={screen} readOnly className="bg-soft" aria-label="Screen" />
           ) : (
             <>
-              <Input list="access-screens" value={screen} onChange={(e) => setScreen(e.target.value)} placeholder={landscape ? 'Type or pick a screen' : 'Pick a landscape first'} aria-label="Screen" />
-              <datalist id="access-screens">
-                {(LANDSCAPES[landscape] ?? []).map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
+              <ScreenCombobox value={screen} onChange={setScreen} options={LANDSCAPES[landscape] ?? []} disabled={!landscape} />
               {errors.screen && <p className="mt-1 text-[11px] text-danger">{errors.screen}</p>}
             </>
           )}
@@ -131,5 +127,114 @@ export function AccessRequestModal() {
         <Input value={APPROVER} readOnly className="bg-soft" aria-label="Approver" />
       </Field>
     </Modal>
+  );
+}
+
+/**
+ * Screen picker: click to open the list for the chosen landscape, type to filter it.
+ * Free text is allowed for screens that aren't listed. (Replaces <datalist>, which
+ * doesn't open reliably in Safari / WebKit views.)
+ */
+function ScreenCombobox({ value, onChange, options, disabled }: { value: string; onChange: (v: string) => void; options: string[]; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(false);
+  const [active, setActive] = useState(0);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+  const shown = typed && value.trim() ? options.filter((o) => o.toLowerCase().includes(value.trim().toLowerCase())) : options;
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+
+  const pick = (o: string) => {
+    onChange(o);
+    setTyped(false);
+    setOpen(false);
+  };
+  const show = () => {
+    if (disabled) return;
+    setTyped(false);
+    setActive(Math.max(0, options.indexOf(value)));
+    setOpen(true);
+  };
+
+  return (
+    <div ref={wrap} className="relative">
+      <Input
+        role="combobox"
+        aria-label="Screen"
+        aria-expanded={open}
+        aria-controls="screen-options"
+        autoComplete="off"
+        disabled={disabled}
+        value={value}
+        placeholder={disabled ? 'Pick a landscape first' : 'Type or pick a screen'}
+        className="pr-8"
+        onFocus={show}
+        onClick={show}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setTyped(true);
+          setActive(0);
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!open) return show();
+            setActive((a) => Math.min(a + 1, shown.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === 'Enter' && open && shown[active]) {
+            e.preventDefault();
+            pick(shown[active]!);
+          } else if (e.key === 'Escape' && open) {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Show screens"
+        disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (open ? setOpen(false) : show())}
+        className="absolute top-1/2 right-2 -translate-y-1/2 p-0.5 text-muted hover:text-head disabled:opacity-40"
+      >
+        <ChevronDown size={14} className={clsx('transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && !disabled && (
+        <ul id="screen-options" role="listbox" className="absolute top-full right-0 left-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-sm border border-hair bg-card py-1 shadow-lg">
+          {shown.map((o, i) => (
+            <li
+              key={o}
+              role="option"
+              aria-selected={o === value}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setActive(i)}
+              onClick={(e) => {
+                // The field sits inside a <label>; stop the click being forwarded to the input (which would reopen the list).
+                e.preventDefault();
+                pick(o);
+              }}
+              className={clsx('flex cursor-pointer items-center justify-between px-3 py-1.5 text-xs text-head', i === active && 'bg-soft')}
+            >
+              {o}
+              {o === value && <Check size={12} className="text-primary" />}
+            </li>
+          ))}
+          {!shown.length && <li className="px-3 py-2 text-xs text-muted">No match. “{value.trim()}” will be used as typed.</li>}
+        </ul>
+      )}
+    </div>
   );
 }
