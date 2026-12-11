@@ -17,7 +17,11 @@ export interface User {
   projectIds: string[];
 }
 
-/** The two demo logins. Any password works. */
+const demo = (id: string, name: string, email: string, role: UserRole): User => ({
+  id, name, email, phone: '+1 555 0102', role, status: 'Active', companyIds: ['test-corp'], projectIds: ['p-01'],
+});
+
+/** Demo logins, one per role. Any password works. */
 export const DEMO_USERS: User[] = [
   {
     id: 'u-dpo',
@@ -39,6 +43,10 @@ export const DEMO_USERS: User[] = [
     companyIds: [],
     projectIds: [],
   },
+  demo('u-po', 'Priya Nair', 'po@demo.test', 'Program Owner'),
+  demo('u-consultant', 'Chris Bauer', 'consultant@demo.test', 'Consultant'),
+  demo('u-dept-owner', 'Daniel Kim', 'deptowner@demo.test', 'Dept Owner'),
+  demo('u-dept-poc', 'Fatima Zahra', 'deptpoc@demo.test', 'Dept POC'),
 ];
 
 const FIRST = ['Maya', 'Jonas', 'Ines', 'Theo', 'Lena', 'Omar', 'Sofia', 'Ravi', 'Clara', 'Felix', 'Nadia', 'Hugo', 'Aiko', 'Marco', 'Elif', 'Sam', 'Zara', 'Leo', 'Ana', 'Kofi', 'Iris', 'Pablo', 'Mina', 'Owen'];
@@ -66,6 +74,11 @@ export const USERS: User[] = [...DEMO_USERS, ...generated];
 
 export const userById = (id: string) => USERS.find((u) => u.id === id);
 
+const TITLE_ROLE: Partial<Record<UserRole, Role>> = {
+  'Enterprise Admin': 'enterprise_admin', 'Super Admin': 'enterprise_admin', 'Program Owner': 'program_owner',
+  Consultant: 'consultant', 'Dept Owner': 'dept_owner', 'Dept POC': 'dept_poc',
+};
+
 export function roleForUser(u: User): Role {
-  return u.role === 'Enterprise Admin' || u.role === 'Super Admin' ? 'enterprise_admin' : 'dpo';
+  return TITLE_ROLE[u.role] ?? 'dpo';
 }

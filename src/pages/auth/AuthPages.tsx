@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { AuthLayout, AuthTitle } from '../../layouts/AuthLayout';
 import { Button, Input } from '../../components/ui';
-import { useApp } from '../../store/app';
+import { hashPassword, useApp } from '../../store/app';
 import { toast } from '../../toast/toast';
+import { useApprovals } from '../../approvals/store';
+import { uid } from '../../lib/util';
 import { DEMO_USERS } from '../../mock/users';
 import type { Role } from '../../auth/permissions';
 
@@ -21,7 +23,7 @@ function PasswordInput(props: { placeholder: string; value: string; onChange: (v
 }
 
 export function landingFor(role: Role, lastCompanyId: string) {
-  return role === 'dpo' ? '/companies' : `/c/${lastCompanyId}/profile`;
+  return role !== 'enterprise_admin' ? '/companies' : `/c/${lastCompanyId}/profile`;
 }
 
 export function LoginPage() {
@@ -32,10 +34,11 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const submit = (e?: FormEvent, creds?: { email: string }) => {
+  const submit = async (e?: FormEvent, creds?: { email: string }) => {
     e?.preventDefault();
-    const res = login(creds?.email ?? email);
-    if (!res) return setError('Use dpo@demo.test or admin@demo.test (any password).');
+    const res = login(creds?.email ?? email, creds ? undefined : await hashPassword(password));
+    if (!res) return setError('Use one of the demo emails listed below.');
+    if (res === 'wrong-password') return setError(creds ? 'This account has its own password now. Type the email and password above.' : 'Incorrect password.');
     nav(landingFor(res.role, lastCompanyId));
   };
 
@@ -44,7 +47,21 @@ export function LoginPage() {
       <AuthTitle title="Sign in" sub="Please login to continue to your account." />
       <form onSubmit={submit} className="space-y-3">
         <Input type="email" placeholder="Work email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Button type="button" variant="outline" className="h-9 w-full" onClick={() => toast.info('SSO is not available in the prototype', 'Use one of the demo accounts below.')}>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 w-full"
+          onClick={() => {
+            const domain = email.split('@')[1]?.toLowerCase();
+            if (!domain) return setError('Enter your work email first, so we can find your company\'s SSO.');
+            const org = useApp.getState().ssoOrgs.find((o) => o.domain.toLowerCase() === domain);
+            if (!org) return setError(`No SSO connection is set up for ${domain}. Ask your administrator, or sign in with your password.`);
+            const res = login(email);
+            if (!res || res === 'wrong-password') return setError(`${org.org} SSO accepted the sign-in, but ${email} has no Dutro account. Ask your administrator to invite you.`);
+            toast.success('Signed in with SSO', org.org);
+            nav(landingFor(res.role, lastCompanyId));
+          }}
+        >
           <ShieldCheck size={15} /> Continue with company SSO
         </Button>
         <div className="flex items-center gap-3 py-1 text-[11px] text-muted">
@@ -68,11 +85,11 @@ export function LoginPage() {
         </p>
       </form>
       <div className="mt-6 rounded-sm border border-dashed border-line bg-card p-3">
-        <div className="mb-2 text-[10px] font-semibold tracking-wider text-muted uppercase">Demo accounts · any password</div>
+        <div className="mb-2 text-[10px] font-semibold tracking-wider text-muted uppercase">Demo accounts · any password until you set one</div>
         <div className="grid grid-cols-2 gap-2">
           {DEMO_USERS.map((u) => (
             <Button key={u.id} size="sm" variant="outline" onClick={() => submit(undefined, { email: u.email })}>
-              {u.role === 'DPO' ? 'DPO' : 'Enterprise Admin'}
+              {u.role}
             </Button>
           ))}
         </div>
@@ -91,7 +108,13 @@ export function RegisterPage() {
     if (!form.name || !form.email) return setError('Name and email are required.');
     if (form.password.length < 8) return setError('Use at least 8 characters.');
     if (form.password !== form.confirm) return setError('Passwords do not match.');
-    toast.success('Account created', 'An administrator will assign your role. (Prototype: nothing was saved.)');
+    const signup = { id: uid('su'), name: form.name.trim(), email: form.email.trim(), status: 'Approved' as const, at: new Date().toISOString() };
+    useApprovals.getState().submitAsGuest({
+      name: signup.name, email: signup.email, taskId: 'approve-or-reject-a-new-user-sign-up-or-sso-onboarding', target: `signup:${signup.email}`,
+      title: `New user sign-up: ${signup.name}`, changes: [{ label: 'Name', to: signup.name }, { label: 'Email', to: signup.email }, ...(form.phone ? [{ label: 'Phone', to: form.phone }] : [])],
+      action: { kind: 'list.add', list: 'signups', item: signup },
+    });
+    toast.success('Submitted for review', 'Your sign-up was sent to the Enterprise Admin. You can sign in once it is approved.');
     nav('/login');
   };
   return (
@@ -108,7 +131,7 @@ export function RegisterPage() {
         <PasswordInput placeholder="Confirm password" value={form.confirm} onChange={set('confirm')} />
         {error && <p className="text-[11px] text-danger">{error}</p>}
         <Button type="submit" className="w-full">
-          Create account
+          Submit for review
         </Button>
         <p className="text-center text-xs text-muted">
           Have an account?{' '}
@@ -121,9 +144,14 @@ export function RegisterPage() {
   );
 }
 
+/** Reset tokens live for this browser session only (the prototype has no mail server: the link is shown on screen). */
+const RESET_KEY = 'dutro-reset-tokens';
+const resetTokens = (): Record<string, { email: string; exp: number }> => JSON.parse(sessionStorage.getItem(RESET_KEY) ?? '{}');
+
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [link, setLink] = useState('');
   return (
     <AuthLayout>
       <AuthTitle title="Forgot password?" sub="Enter your email and we'll send you a reset link." />
@@ -131,11 +159,26 @@ export function ForgotPasswordPage() {
         onSubmit={(e) => {
           e.preventDefault();
           setSent(true);
+          setLink('');
+          const user = DEMO_USERS.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+          if (!user) return;
+          const token = crypto.randomUUID();
+          sessionStorage.setItem(RESET_KEY, JSON.stringify({ ...resetTokens(), [token]: { email: user.email, exp: Date.now() + 30 * 60 * 1000 } }));
+          setLink(`/reset-password?token=${token}`);
         }}
         className="space-y-3"
       >
         <Input type="email" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} />
-        {sent && <p className="text-[11px] text-ok">If an account exists for that email, a reset link is on its way. (Prototype: no email sent.)</p>}
+        {sent && <p className="text-[11px] text-ok">If an account exists for that email, a reset link is on its way.</p>}
+        {link && (
+          <div className="rounded-sm border border-dashed border-line bg-card p-3 text-[11px] text-head">
+            <div className="mb-1 font-semibold">Email preview (this demo has no mail server)</div>
+            Use the link below to choose a new password. It expires in 30 minutes.
+            <Link to={link} className="mt-1 block font-medium text-primary">
+              Reset your password →
+            </Link>
+          </div>
+        )}
         <Button type="submit" className="w-full">
           Send reset link
         </Button>
@@ -189,5 +232,47 @@ export function LegalPage() {
         ))}
       </div>
     </div>
+  );
+}
+
+export function ResetPasswordPage() {
+  const nav = useNavigate();
+  const token = new URLSearchParams(window.location.search).get('token') ?? '';
+  const entry = resetTokens()[token];
+  const valid = !!entry && entry.exp > Date.now();
+  const [pw, setPw] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  return (
+    <AuthLayout>
+      <AuthTitle title="Choose a new password" sub={valid ? `For ${entry!.email}` : 'This reset link is invalid or has expired.'} />
+      {valid ? (
+        <form
+          className="space-y-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (pw.length < 8) return setError('Use at least 8 characters.');
+            if (pw !== confirm) return setError('Passwords do not match.');
+            useApp.getState().setPassword(entry!.email, await hashPassword(pw));
+            const rest = resetTokens();
+            delete rest[token];
+            sessionStorage.setItem(RESET_KEY, JSON.stringify(rest));
+            toast.success('Password changed', 'Sign in with your new password.');
+            nav('/login');
+          }}
+        >
+          <PasswordInput placeholder="New password" value={pw} onChange={setPw} />
+          <PasswordInput placeholder="Confirm new password" value={confirm} onChange={setConfirm} />
+          {error && <p className="text-[11px] text-danger">{error}</p>}
+          <Button type="submit" className="w-full">
+            Set password
+          </Button>
+        </form>
+      ) : (
+        <Link to="/forgot-password" className="text-xs text-primary">
+          Request a new link
+        </Link>
+      )}
+    </AuthLayout>
   );
 }

@@ -8,3 +8,6 @@ dist
 
 # Screenshots from the crawl of the original product; may show real data. Kept locally only.
 docs/crawl/screens/
+
+# Raw page captures from the live product crawl; contain real tenant data. Kept locally only.
+docs/crawl/live/

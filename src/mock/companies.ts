@@ -18,7 +18,7 @@ export interface Company {
 export interface Project {
   id: string;
   name: string;
-  status: 'Active' | 'Archived';
+  status: 'Active' | 'Draft' | 'Final Review' | 'Disabled' | 'Archived';
   createdBy: string;
   updatedAt: string;
 }
@@ -42,10 +42,10 @@ export const COMPANIES: Company[] = [
     projectId: 'p-01',
     details: {
       parentEntity: 'Test Corp',
-      employeeCount: '0-100',
-      businessModel: 'B2B2C',
-      specialCategoryData: 'Health data',
-      industry: 'Telemedicine',
+      employeeCount: '1000+',
+      businessModel: 'B2C (Business to Consumer)',
+      specialCategoryData: "Children's & Minors' Data Privacy, Employment & HR Data, Other Sector-Specific",
+      industry: 'Healthcare',
       jurisdiction: 'India',
       website: 'https://www.testcorp.example',
     },
@@ -58,10 +58,10 @@ export const COMPANIES: Company[] = [
     projectId: PROJECTS[(i + 1) % PROJECTS.length]!.id,
     details: {
       parentEntity: name,
-      employeeCount: ['100-500', '500-1000', '1000-5000'][i % 3]!,
-      businessModel: ['B2B', 'B2C', 'B2B2C'][i % 3]!,
+      employeeCount: ['101-200', '501-1000', '1000+'][i % 3]!,
+      businessModel: ['B2B (Business to Business)', 'B2C (Business to Consumer)', 'B2B2C (Business to Business to Consumer)'][i % 3]!,
       specialCategoryData: '—',
-      industry: ['Financial services', 'Healthcare', 'Retail', 'Logistics', 'Education'][i % 5]!,
+      industry: ['Financial Services & Banking', 'Healthcare', 'Retail & E-commerce', 'Telecommunications', 'Education'][i % 5]!,
       jurisdiction: ['European Union', 'United Kingdom', 'United States', 'India'][i % 4]!,
       website: `https://www.${name.toLowerCase().split(' ')[0]}.example`,
     },
@@ -83,15 +83,15 @@ export interface Department {
 }
 
 export const DEPARTMENTS: Department[] = [
-  { id: 'engineering', name: 'Engineering', type: 'Technology', structure: 'Centralised', owner: 'Jonas Silva', priority: 'High', unread: 3 },
-  { id: 'finance', name: 'Finance', type: 'Corporate', structure: 'Centralised', owner: 'Ines Novak', priority: 'Medium', unread: 0 },
-  { id: 'hr', name: 'HR', type: 'People', structure: 'Centralised', owner: 'Lena Lind', priority: 'High', unread: 1 },
-  { id: 'it-security', name: 'IT Security', type: 'Technology', structure: 'Centralised', owner: 'Omar Haddad', priority: 'High', unread: 0 },
-  { id: 'legal', name: 'Legal', type: 'Corporate', structure: 'Centralised', owner: 'Clara Rossi', priority: 'Medium', unread: 2 },
-  { id: 'marketing', name: 'Marketing', type: 'Commercial', structure: 'Decentralised', owner: 'Felix Berg', priority: 'Medium', unread: 0 },
+  { id: 'engineering', name: 'Engineering', type: 'Engineering', structure: 'Centralised', owner: 'Jonas Silva', priority: 'High', unread: 3 },
+  { id: 'finance', name: 'Finance', type: 'Finance', structure: 'Centralised', owner: 'Ines Novak', priority: 'Medium', unread: 0 },
+  { id: 'hr', name: 'HR', type: 'HR', structure: 'Centralised', owner: 'Lena Lind', priority: 'High', unread: 1 },
+  { id: 'it-security', name: 'IT Security', type: 'IT & Security', structure: 'Centralised', owner: 'Omar Haddad', priority: 'High', unread: 0 },
+  { id: 'legal', name: 'Legal', type: 'Legal & Compliance', structure: 'Centralised', owner: 'Clara Rossi', priority: 'Medium', unread: 2 },
+  { id: 'marketing', name: 'Marketing', type: 'Marketing', structure: 'Decentralised', owner: 'Felix Berg', priority: 'Medium', unread: 0 },
   { id: 'operations', name: 'Operations', type: 'Operations', structure: 'Centralised', owner: 'Nadia Mensah', priority: 'Low', unread: 0 },
-  { id: 'support', name: 'Customer Support', type: 'Commercial', structure: 'Decentralised', owner: 'Hugo Duarte', priority: 'Medium', unread: 0 },
-  { id: 'procurement', name: 'Procurement', type: 'Corporate', structure: 'Centralised', owner: 'Aiko Tanaka', priority: 'Low', unread: 0 },
+  { id: 'support', name: 'Customer Support', type: 'Customer Support', structure: 'Decentralised', owner: 'Hugo Duarte', priority: 'Medium', unread: 0 },
+  { id: 'procurement', name: 'Procurement', type: 'Other', structure: 'Centralised', owner: 'Aiko Tanaka', priority: 'Low', unread: 0 },
 ];
 
 export const deptById = (id: string) => DEPARTMENTS.find((d) => d.id === id);
@@ -103,14 +103,33 @@ export interface LegalEntity {
   type: string;
   jurisdictions: string[];
   registration: string;
+  /** Data protection regulations that apply to this entity. */
+  regulations?: string[];
+  /** Sector-specific data protection regulations. */
+  sectoral?: string[];
+  /** Standards the entity follows. */
+  standards?: string[];
+  /** For reference only; access is assigned in Administration › Users. */
+  owner?: string;
 }
 
+/** Option lists copied from the live product's Company Profile forms. */
+export const EMPLOYEE_COUNTS = ['Not set', '0-100', '101-200', '201-300', '301-400', '401-500', '501-1000', '1000+'] as const;
+export const BUSINESS_MODELS = ['B2B (Business to Business)', 'B2C (Business to Consumer)', 'B2B2C (Business to Business to Consumer)', 'B2G (Business to Government)', 'B2B2B (Business to Business to Business)', 'D2C (Direct to Consumer)', 'C2C (Consumer to Consumer)', 'C2B (Consumer to Business)', 'G2C (Government to Citizen)', 'G2B (Government to Business)', 'G2G (Government to Government)', 'Marketplace / Multi-sided Platform', 'Other / Custom…'] as const;
+export const SPECIAL_CATEGORY_DATA = ["Children's & Minors' Data Privacy", 'Employment & HR Data', 'Biometric Data', 'Education & Student Data', 'Health & Medical Data', 'Data Localization & Cross-Border Transfer Rules', 'Other Sector-Specific'] as const;
+export const INDUSTRIES = ['Healthcare', 'Financial Services & Banking', 'Insurance', 'Telecommunications', 'Cybersecurity', 'Artificial Intelligence', 'Digital Platforms & Online Services', 'Energy & Utilities', 'Automotive & Connected Vehicles', 'Government & Public Sector', 'Marketing, Advertising & Adtech', 'Research, Clinical Trials & Genomics', 'Education', 'Retail & E-commerce'] as const;
+export const JURISDICTION_OPTIONS = ['India', 'European Union', 'United Kingdom', 'United States of America', 'Alabama (US)', 'California (US)', 'Colorado (US)', 'Virginia (US)', 'Canada', 'Mexico', 'Brazil', 'Singapore', 'Australia', 'Japan', 'United Arab Emirates', 'Saudi Arabia'] as const;
+export const DATA_PROTECTION_REGULATIONS = ['Digital Personal Data Protection Act (DPDPA) 2023', 'Digital Personal Data Protection Rules 2025', 'General Data Protection Regulation (GDPR)', 'UK GDPR & Data Protection Act 2018', 'California Consumer Privacy Act (CCPA) 2018', 'California Privacy Rights Act (CPRA) 2023', 'Alabama Personal Data Protection Act', 'Mexico LFPDPPP 2025', 'PIPEDA (Canada)', 'LGPD (Brazil)', 'PDPA (Singapore)'] as const;
+export const SECTORAL_REGULATIONS = ['IRDAI Information and Cyber Security Guidelines 2023', 'RBI Master Direction on IT Governance 2023', 'SEBI Cybersecurity and Cyber Resilience Framework', 'HIPAA', 'GLBA', 'FERPA', 'COPPA', 'PCI DSS'] as const;
+export const STANDARDS = ['DPDPA 2023 – Employer-Employee Data Processing', 'ISO/IEC 27001:2022', 'ISO/IEC 27701:2019', 'SOC 2 Type II', 'NIST Privacy Framework', 'NIST CSF 2.0'] as const;
+export const DEPARTMENT_TYPES = ['HR', 'Engineering', 'Finance', 'IT & Security', 'Legal & Compliance', 'Marketing', 'Operations', 'Customer Support', 'Business Development', 'Data Analytics', 'Product', 'Other'] as const;
+
 export const LEGAL_ENTITIES: LegalEntity[] = [
-  { id: 'le-1', name: 'Test Corp Holdings', country: 'India', type: 'Parent', jurisdictions: ['India DPDP'], registration: 'REG-0001' },
-  { id: 'le-2', name: 'Test Corp Europe B.V.', country: 'Netherlands', type: 'Subsidiary', jurisdictions: ['EU GDPR'], registration: 'REG-0002' },
-  { id: 'le-3', name: 'Test Corp UK Ltd', country: 'United Kingdom', type: 'Subsidiary', jurisdictions: ['UK GDPR'], registration: 'REG-0003' },
-  { id: 'le-4', name: 'Test Corp Inc.', country: 'United States', type: 'Subsidiary', jurisdictions: ['CCPA'], registration: 'REG-0004' },
-  { id: 'le-5', name: 'Test Corp Health Pvt Ltd', country: 'India', type: 'Subsidiary', jurisdictions: ['India DPDP'], registration: 'REG-0005' },
-  { id: 'le-6', name: 'Test Corp GmbH', country: 'Germany', type: 'Branch', jurisdictions: ['EU GDPR'], registration: 'REG-0006' },
-  { id: 'le-7', name: 'Test Corp Pte Ltd', country: 'Singapore', type: 'Branch', jurisdictions: ['PDPA'], registration: 'REG-0007' },
+  { id: 'le-1', name: 'Test Corp Holdings', country: 'India', type: 'Parent Entity', jurisdictions: ['India'], registration: 'REG-0001', regulations: ['Digital Personal Data Protection Act (DPDPA) 2023', 'Digital Personal Data Protection Rules 2025'], sectoral: ['IRDAI Information and Cyber Security Guidelines 2023'], standards: ['DPDPA 2023 – Employer-Employee Data Processing'] },
+  { id: 'le-2', name: 'Test Corp Europe B.V.', country: 'Netherlands', type: 'Subsidiary', jurisdictions: ['European Union'], registration: 'REG-0002', regulations: ['General Data Protection Regulation (GDPR)'], standards: ['ISO/IEC 27701:2019'] },
+  { id: 'le-3', name: 'Test Corp UK Ltd', country: 'United Kingdom', type: 'Subsidiary', jurisdictions: ['United Kingdom'], registration: 'REG-0003', regulations: ['UK GDPR & Data Protection Act 2018'] },
+  { id: 'le-4', name: 'Test Corp Inc.', country: 'United States', type: 'Subsidiary', jurisdictions: ['Alabama (US)', 'California (US)', 'Colorado (US)'], registration: 'REG-0004', regulations: ['California Consumer Privacy Act (CCPA) 2018', 'California Privacy Rights Act (CPRA) 2023', 'Alabama Personal Data Protection Act'], sectoral: ['HIPAA', 'GLBA'], standards: ['SOC 2 Type II', 'NIST Privacy Framework'] },
+  { id: 'le-5', name: 'Test Corp Health Pvt Ltd', country: 'India', type: 'Subsidiary', jurisdictions: ['India'], registration: 'REG-0005', regulations: ['Digital Personal Data Protection Act (DPDPA) 2023'] },
+  { id: 'le-6', name: 'Test Corp GmbH', country: 'Germany', type: 'Subsidiary', jurisdictions: ['European Union'], registration: 'REG-0006', regulations: ['General Data Protection Regulation (GDPR)'] },
+  { id: 'le-7', name: 'Test Corp Pte Ltd', country: 'Singapore', type: 'Subsidiary', jurisdictions: ['Singapore'], registration: 'REG-0007', regulations: ['PDPA (Singapore)'] },
 ];

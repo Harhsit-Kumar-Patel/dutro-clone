@@ -4,7 +4,10 @@ import clsx from 'clsx';
 import { Bell, BotMessageSquare, Check, ChevronDown, LogOut, Moon, RotateCcw, Sun, Target } from 'lucide-react';
 import { CookieSidebar, Sidebar } from './Sidebar';
 import { Avatar } from '../components/ui';
+import { useAwaitingMe, useReviewUi } from '../approvals/store';
+import { ReviewDrawer, submitterName } from '../approvals/ReviewDrawer';
 import { AccessRequestModal } from '../components/AccessRequestModal';
+import { AskDutro } from '../components/AskDutro';
 import { useApp, useCurrentUser } from '../store/app';
 import { useUi } from '../store/ui';
 import { toast, useToastStore } from '../toast/toast';
@@ -38,6 +41,11 @@ function Header() {
   const { title, subtitle } = useUi();
   const user = useCurrentUser()!;
   const theme = useApp((s) => s.theme);
+  const uiScale = useApp((s) => s.uiScale);
+  const collapsed = useApp((s) => s.sidebarCollapsed);
+  const [look, setLook] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const lookRef = useOutside(look, () => setLook(false));
   const toggleTheme = useApp((s) => s.toggleTheme);
   const logout = useApp((s) => s.logout);
   const resetDemo = useApp((s) => s.resetDemo);
@@ -51,7 +59,10 @@ function Header() {
   const role = useAuth((s) => s.role)!;
   const switchToRole = useApp((s) => s.switchToRole);
   const isAdmin = role === 'enterprise_admin';
-  const count = (isAdmin ? 24 : 1) + (isAdmin ? pendingAccess : 0);
+  const lastCompanyId = useApp((s) => s.lastCompanyId);
+  const reviewItems = useAwaitingMe(lastCompanyId);
+  const openReview = useReviewUi((s) => s.open);
+  const count = (isAdmin ? 24 : 1) + (isAdmin ? pendingAccess : 0) + reviewItems.length;
 
   return (
     <header className="flex h-[61px] shrink-0 items-center justify-between border-b border-hair bg-card px-8">
@@ -64,12 +75,40 @@ function Header() {
         <HeaderButton onClick={toggleTheme} title="Toggle dark mode">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </HeaderButton>
-        <HeaderButton onClick={() => toast.info('Appearance', 'Appearance settings are not part of the prototype.')} title="Appearance">
-          <Target size={16} />
-        </HeaderButton>
-        <HeaderButton disabled title="Ask Dutro (AI, not in prototype)">
+        <div ref={lookRef} className="relative">
+          <HeaderButton onClick={() => setLook(!look)} title="Appearance">
+            <Target size={16} />
+          </HeaderButton>
+          {look && (
+            <div className="absolute top-11 right-0 z-40 w-64 rounded-md border border-hair bg-card p-3 text-xs shadow-lg">
+              <div className="mb-2 text-[13px] font-semibold text-head">Appearance</div>
+              <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted uppercase">Theme</div>
+              <div className="mb-3 grid grid-cols-2 gap-1">
+                {(['light', 'dark'] as const).map((t) => (
+                  <button key={t} onClick={() => theme !== t && toggleTheme()} className={clsx('rounded-sm border px-2 py-1.5 capitalize', theme === t ? 'border-primary text-primary' : 'border-hair text-head hover:bg-soft')}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted uppercase">Text size</div>
+              <div className="mb-3 grid grid-cols-4 gap-1">
+                {[90, 100, 110, 125].map((z) => (
+                  <button key={z} onClick={() => useApp.setState({ uiScale: z })} className={clsx('rounded-sm border px-1 py-1.5', uiScale === z ? 'border-primary text-primary' : 'border-hair text-head hover:bg-soft')}>
+                    {z}%
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between text-head">
+                Collapse sidebar
+                <input type="checkbox" checked={collapsed} onChange={() => useApp.getState().toggleSidebar()} />
+              </label>
+            </div>
+          )}
+        </div>
+        <HeaderButton onClick={() => setAsking(true)} title="Ask Dutro">
           <BotMessageSquare size={16} />
         </HeaderButton>
+        <AskDutro open={asking} onClose={() => setAsking(false)} />
         <div ref={bellRef} className="relative">
           <button onClick={() => setBell(!bell)} className="relative grid h-9 w-9 place-items-center text-head" aria-label="Notifications">
             <Bell size={18} />
@@ -78,6 +117,21 @@ function Header() {
           {bell && (
             <div className="absolute right-0 z-30 mt-2 w-80 rounded-sm border border-hair bg-card shadow-lg">
               <div className="border-b border-hair px-4 py-2.5 text-xs font-semibold text-head">Notifications</div>
+              {reviewItems.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => {
+                    setBell(false);
+                    openReview(r.id);
+                  }}
+                  className="block w-full border-b border-hair bg-amber-50 px-4 py-2.5 text-left text-xs dark:bg-amber-950"
+                >
+                  <div className="font-medium text-head">Review: {r.title}</div>
+                  <div className="mt-0.5 text-[11px] text-muted">
+                    Submitted by {submitterName(r)} · {relTime(r.createdAt)}
+                  </div>
+                </button>
+              ))}
               {isAdmin && pendingAccess > 0 && (
                 <button
                   onClick={() => {
@@ -125,7 +179,7 @@ function Header() {
                       setMenu(false);
                       if (r === role) return;
                       switchToRole(r);
-                      if (r === 'dpo' && loc.pathname.startsWith('/admin')) nav('/companies');
+                      if (r !== 'enterprise_admin' && loc.pathname.startsWith('/admin')) nav('/companies');
                     }}
                     className="flex w-full items-center justify-between px-3 py-1.5 text-xs text-head hover:bg-soft"
                   >
@@ -200,6 +254,21 @@ export function AppShell() {
     if (role !== 'enterprise_admin') announced.current = null;
   }, [role]);
 
+  // Tell an approver, once per sign-in, how many requests wait for them in this company.
+  const awaitingMe = useAwaitingMe(companyId).length;
+  const announcedApprovals = useRef<string | null>(null);
+  useEffect(() => {
+    const key = user && role ? `${user.id}:${role}` : null;
+    if (!key || !awaitingMe || announcedApprovals.current === key) return;
+    announcedApprovals.current = key;
+    show({
+      variant: 'info',
+      title: awaitingMe === 1 ? 'A request awaits your approval' : `${awaitingMe} requests await your approval`,
+      body: 'Review them under Administration › Approvals.',
+      link: { label: 'Open Approvals', to: `/c/${companyId}/approvals?tab=awaiting` },
+    });
+  }, [user, role, awaitingMe, companyId, show]);
+
   // Deliver confirmations (e.g. "Access approved") queued for this user.
   useEffect(() => {
     if (!user) return;
@@ -218,6 +287,7 @@ export function AppShell() {
         </main>
       </div>
       <AccessRequestModal />
+      <ReviewDrawer />
     </div>
   );
 }

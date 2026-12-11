@@ -1,3 +1,4 @@
+import type { StoredFile } from '../lib/files';
 import { DEPARTMENTS } from './companies';
 import { daysAgo, pick, rng } from '../lib/util';
 
@@ -11,6 +12,12 @@ export interface Vendor {
   documents: string[];
   risk: 'Not Assessed' | 'Low' | 'Medium' | 'High';
   updatedAt: string;
+  /** Field values of the vendor detail sections, keyed "Section › Field". */
+  details?: Record<string, string>;
+  /** Stored files for uploaded legal documents, keyed by document type. */
+  files?: Record<string, StoredFile>;
+  /** Evidence items linked to this vendor (names). */
+  evidence?: string[];
 }
 
 export const VENDORS: Vendor[] = [
@@ -50,14 +57,40 @@ export interface Gap {
   source: 'Business Process' | 'VPA' | 'Discovery' | 'Website';
   department: string;
   severity: Severity;
-  status: 'Open' | 'In Progress' | 'Closed';
+  status: 'Open' | 'In Progress' | 'Closed' | 'Accepted' | 'Partially Closed';
   owner: string;
+  actions?: ActionItem[];
+  description?: string;
+  /** Missing, Compliance, Process or Documentation. */
+  gapType?: string;
+  /** The business process, website or VPA the gap was found in. */
+  sourceDetail?: string;
+  ownerSubtitle?: string;
+  dueDate?: string;
+  /** Risk left after remediation. */
+  residualRisk?: string;
+  /** Applicable law / article, comma-separated. */
+  law?: string;
+  controls?: string;
+  evidence?: string[];
+  createdAt?: string;
+}
+
+export const GAP_TYPES = ['Missing', 'Compliance', 'Process', 'Documentation'] as const;
+export const GAP_LAWS = ['Mexico LFPDPPP 2025', 'California CCPA 2018', 'Indian DPDP Rules 2025', 'Indian DPDPA 2023', 'California CPRA 2023', 'EU GDPR', 'UK GDPR'] as const;
+
+/** A remediation step on a gap or risk. */
+export interface ActionItem {
+  id: string;
+  title: string;
+  owner: string;
+  done: boolean;
 }
 
 export const GAPS: Gap[] = [
-  { id: 'GAP-001', title: 'No documented retention period for candidate CVs', source: 'Business Process', department: 'HR', severity: 'Medium', status: 'Open', owner: 'Lena Lind' },
-  { id: 'GAP-002', title: 'Analytics vendor processes data without a signed DPA', source: 'VPA', department: 'Marketing', severity: 'High', status: 'Open', owner: 'Felix Berg' },
-  { id: 'GAP-003', title: 'Privacy notice link missing from signup form', source: 'Website', department: 'Engineering', severity: 'Low', status: 'Open', owner: 'Jonas Silva' },
+  { id: 'GAP-001', title: 'No documented retention period for candidate CVs', source: 'Business Process', department: 'HR', severity: 'Medium', status: 'Open', owner: 'Lena Lind', ownerSubtitle: 'Head of HR', description: 'Candidate CVs in the recruitment system have no defined retention period and no deletion mechanism, so applicant data is kept indefinitely.', gapType: 'Compliance', sourceDetail: 'Recruitment', controls: '2.1 Retention schedule', law: 'Indian DPDPA 2023', dueDate: '2027-01-15', residualRisk: 'Low', evidence: ['Candidate privacy notice'], createdAt: '2026-11-25' },
+  { id: 'GAP-002', title: 'Analytics vendor processes data without a signed DPA', source: 'VPA', department: 'Marketing', severity: 'High', status: 'Open', owner: 'Felix Berg', ownerSubtitle: 'Marketing lead', description: 'The analytics vendor receives visitor identifiers but no data processing agreement has been signed.', gapType: 'Documentation', sourceDetail: 'Web analytics vendor assessment', controls: '5.1 Vendor due diligence', law: 'EU GDPR', dueDate: '2026-12-31', residualRisk: 'Medium', createdAt: '2026-11-20' },
+  { id: 'GAP-003', title: 'Privacy notice link missing from signup form', source: 'Website', department: 'Engineering', severity: 'Low', status: 'Open', owner: 'Jonas Silva', description: 'The signup form collects personal data without linking to the privacy notice.', gapType: 'Missing', sourceDetail: 'www.testcorp.example/signup', controls: '20.1 Privacy notice', law: 'Indian DPDPA 2023', residualRisk: 'Low', createdAt: '2026-11-18' },
 ];
 
 export const severityColor: Record<Severity, string> = {
@@ -71,6 +104,8 @@ export const gapStatusColor: Record<Gap['status'], string> = {
   Open: 'text-warn',
   'In Progress': 'text-primary',
   Closed: 'text-ok',
+  Accepted: 'text-muted',
+  'Partially Closed': 'text-ok',
 };
 
 /* ---------- Risks (empty for Test Corp, as in the live app) ---------- */
@@ -82,6 +117,7 @@ export interface Risk {
   remediation: string;
   status: 'Open' | 'In Remediation' | 'Closed';
   owner: string;
+  actions?: ActionItem[];
 }
 export const RISKS: Risk[] = [];
 export const RISK_CATEGORIES = ['Legal', 'Operational', 'Security', 'Vendor', 'Reputational'];
@@ -100,6 +136,10 @@ export interface BusinessProcess {
   dataSubjects?: string;
   dataCategories?: string;
   retention?: string;
+  /** Privacy impact assessment answers, saved from the record page. */
+  pia?: { necessity: string; risks: string; mitigations: string; outcome: string };
+  /** True once the record has been approved at least once (later submits are edits). */
+  approvedOnce?: boolean;
 }
 
 export const BUSINESS_PROCESSES: BusinessProcess[] = [
@@ -202,6 +242,15 @@ export interface Policy {
   audience: 'Internal' | 'External';
   owner: string | null;
   overdueDays?: number;
+  scope?: string;
+  /** Applicable regulations, e.g. ['GDPR', 'DPDPA']. */
+  regulations?: string[];
+  nextReview?: string;
+  effective?: string;
+  approver?: string;
+  versions?: { version: string; summary: string; author: string; date: string }[];
+  /** The policy text (written by hand or drafted from a template). */
+  content?: string;
 }
 
 export const POLICIES: Policy[] = [
@@ -213,3 +262,96 @@ export const POLICIES: Policy[] = [
 
 /* ---------- Minutes of meeting ---------- */
 export const MINUTES: { id: string; title: string; date: string; attendees: number }[] = [];
+
+/* ---------------- Approval-related records ---------------- */
+
+/** One evidence file or link inside an Evidence Bank folder. */
+export interface EvidenceItem {
+  id: string;
+  name: string;
+  folderId: string;
+  kind: 'File' | 'Link';
+  /** Record it backs, e.g. "Control 1.2.1" or "Business process: Payroll". Empty when unlinked. */
+  linkedTo: string;
+  description: string;
+  status: 'Pending verification' | 'Verified' | 'Changes requested' | 'Unverified';
+  uploadedBy: string;
+  updatedAt: string;
+  /** Evidence type: Certificate, Policy, Assessment, Report, Log, Contract or Spreadsheet. */
+  type?: string;
+  /** ISO date the evidence stops being valid. */
+  expiry?: string;
+  /** Who verified it, e.g. "test-consultant · Nov 17, 2026". */
+  verifiedBy?: string;
+  /** Uploaded file versions, newest last. `ref` points at the stored bytes (uploads made in this browser). */
+  versions?: { file: string; at: string; ref?: StoredFile }[];
+  /** The current file's stored bytes, for uploads made in this browser. */
+  file?: StoredFile;
+  /** The latest review decision on this evidence (set when an approver approves or rejects it). */
+  review?: { decision: 'Verified' | 'Changes requested'; by: string; role: string; comment?: string; at: string; file?: string };
+}
+
+export const EVIDENCE_TYPES = ['Certificate', 'Policy', 'Assessment', 'Report', 'Log', 'Contract', 'Spreadsheet'] as const;
+export const EVIDENCE_STATUSES = ['Verified', 'Pending Verification', 'Changes Requested', 'Awaiting My Review', 'Unverified', 'Expiring Soon', 'Expired'] as const;
+
+export const EVIDENCE_ITEMS: EvidenceItem[] = [
+  { id: 'ev-1', name: 'Access review Q3.pdf', folderId: 'ef-it-security', kind: 'File', linkedTo: 'Control 3.2.1', description: 'Quarterly privileged access review', status: 'Verified', uploadedBy: 'Omar Haddad', updatedAt: '2026-11-18T09:00:00.000Z', type: 'Report', verifiedBy: 'Dana Okafor · Nov 19, 2026' },
+  { id: 'ev-2', name: 'Encryption standard.docx', folderId: 'ef-it-security', kind: 'File', linkedTo: '', description: 'Encryption at rest standard', status: 'Verified', uploadedBy: 'Omar Haddad', updatedAt: '2026-11-18T09:00:00.000Z', type: 'Policy', expiry: '2027-11-18', verifiedBy: 'Dana Okafor · Nov 19, 2026' },
+  { id: 'ev-3', name: 'Candidate privacy notice', folderId: 'ef-hr', kind: 'Link', linkedTo: 'Business process: Recruitment', description: 'https://intranet.example/hr/notice', status: 'Verified', uploadedBy: 'Lena Lind', updatedAt: '2026-11-13T09:00:00.000Z', type: 'Policy', verifiedBy: 'Dana Okafor · Nov 14, 2026' },
+];
+
+/** A gap finding raised while assessing a department (Discovery › Department Overview). */
+export interface Finding {
+  id: string;
+  deptId: string;
+  title: string;
+  status: 'Suggested' | 'Accepted' | 'Removed';
+}
+
+export const FINDINGS: Finding[] = [
+  { id: 'f-1', deptId: 'hr', title: 'Candidate CVs kept with no retention period', status: 'Suggested' },
+  { id: 'f-2', deptId: 'hr', title: 'Background checks run without a documented legal basis', status: 'Accepted' },
+  { id: 'f-3', deptId: 'it-security', title: 'Admin accounts not reviewed every quarter', status: 'Suggested' },
+  { id: 'f-4', deptId: 'engineering', title: 'Production data copied to test environments', status: 'Suggested' },
+];
+
+/** A control the AI suggested for a department (Discovery › Control Framework). */
+export interface AiMapping {
+  id: string;
+  deptId: string;
+  controlId: string;
+  title: string;
+  status: 'Suggested' | 'Accepted' | 'Removed';
+}
+
+export const AI_MAPPINGS: AiMapping[] = [
+  { id: 'ai-1', deptId: 'hr', controlId: '2.1.3', title: 'Define retention periods per data category', status: 'Suggested' },
+  { id: 'ai-2', deptId: 'hr', controlId: '1.4.2', title: 'Record the legal basis for each processing activity', status: 'Suggested' },
+  { id: 'ai-3', deptId: 'it-security', controlId: '3.2.1', title: 'Review privileged access quarterly', status: 'Suggested' },
+  { id: 'ai-4', deptId: 'engineering', controlId: '3.1.1', title: 'Encrypt personal data at rest', status: 'Suggested' },
+];
+
+/** Data flow diagram status per department (Discovery › Data Flow Diagrams). */
+export interface Dfd {
+  /** Department id. */
+  id: string;
+  status: 'Draft' | 'Under Review' | 'Approved';
+  updatedAt: string;
+}
+
+/** A self-registered account waiting for an Enterprise Admin. */
+export interface Signup {
+  id: string;
+  name: string;
+  email: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  at: string;
+}
+
+/** Remediation steps seeded on every gap so "Mark completed" can be tried. */
+export function seedActions(prefix: string, owner: string): ActionItem[] {
+  return [
+    { id: `${prefix}-a1`, title: 'Document the fix and agree it with the owner', owner, done: false },
+    { id: `${prefix}-a2`, title: 'Upload evidence that the fix is in place', owner, done: false },
+  ];
+}

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { guard } from './guard';
 import { useAuth } from './useAuth';
-import type { Capability } from './permissions';
+import type { Capability, Role } from './permissions';
 import { useToastStore } from '../toast/toast';
 
-const signInAs = (role: 'dpo' | 'enterprise_admin', grantedOverrides: Capability[] = []) =>
+const signInAs = (role: Role, grantedOverrides: Capability[] = []) =>
   useAuth.setState({ userId: 'u-test', role, grantedOverrides });
 
 const toasts = () => useToastStore.getState().toasts;
@@ -27,7 +27,8 @@ describe('guard()', () => {
   });
 
   it.each(GUARDED)('denied (%s): shows the Forbidden toast and does not run the callback', (cap, label) => {
-    signInAs('dpo');
+    // Dept POC takes no part in these tasks, so every one is refused.
+    signInAs('dept_poc');
     const onAllowed = vi.fn();
     guard(cap, label, onAllowed);
     expect(onAllowed).not.toHaveBeenCalled();
@@ -43,8 +44,8 @@ describe('guard()', () => {
     expect(toasts()).toHaveLength(0);
   });
 
-  it('a runtime grant lets the dpo through', () => {
-    signInAs('dpo', ['company.edit']);
+  it('a runtime grant lets the dept poc through', () => {
+    signInAs('dept_poc', ['company.edit']);
     const onAllowed = vi.fn();
     guard('company.edit', 'edit company details', onAllowed);
     expect(onAllowed).toHaveBeenCalledOnce();
@@ -52,7 +53,7 @@ describe('guard()', () => {
   });
 
   it('repeating the same denial replaces the toast instead of stacking', () => {
-    signInAs('dpo');
+    signInAs('dept_poc');
     guard('gap.add', 'add gap', () => {});
     const first = toasts()[0]!.id;
     guard('gap.add', 'add gap', () => {});
@@ -61,7 +62,7 @@ describe('guard()', () => {
   });
 
   it('different denials stack', () => {
-    signInAs('dpo');
+    signInAs('dept_poc');
     guard('gap.add', 'add gap', () => {});
     guard('gap.edit', 'edit gap', () => {});
     expect(toasts().map((t) => t.body)).toEqual(['You do not have permission to add gap.', 'You do not have permission to edit gap.']);

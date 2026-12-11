@@ -12,6 +12,8 @@ export interface Control {
   status: ControlStatus;
   departments: string[];
   updatedAt: string;
+  /** False when the control was marked out of scope. Missing means in scope. */
+  inScope?: boolean;
 }
 
 export const CATEGORIES: [string, number][] = [

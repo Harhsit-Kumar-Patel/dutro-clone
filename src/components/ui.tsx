@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import clsx from 'clsx';
-import { ChevronDown, Lock, Search, X } from 'lucide-react';
+import { ChevronDown, Lock, Paperclip, Search, X } from 'lucide-react';
 import { initials } from '../lib/util';
+import { fileValue, fmtSize, loadFile, parseFileValue, pickFile, saveFile, type StoredFile } from '../lib/files';
 
 /* ---------- Buttons ---------- */
 type BtnVariant = 'primary' | 'outline' | 'ghost' | 'danger' | 'indigo' | 'cookie';
@@ -367,15 +368,98 @@ export interface FormField {
   required?: boolean;
   placeholder?: string;
   type?: string;
+  /** Pick several options; stored comma-separated. The picker reads "Add another…". */
+  multi?: boolean;
+  /** Help text under the field. */
+  hint?: string;
+  /** Uppercase heading shown above this field. */
+  section?: string;
+  /** Show this field only when the condition holds. */
+  showIf?: (values: Record<string, string>) => boolean;
+  /** For type 'file': accepted extensions, e.g. ".pdf,.docx". */
+  accept?: string;
+}
+
+/**
+ * A real file picker. The chosen file is stored in the browser (IndexedDB) and the value holds
+ * its reference (see parseFileValue in lib/files).
+ */
+export function FilePick({ value, accept, placeholder = 'Choose file', onChange }: { value: string; accept?: string; placeholder?: string; onChange: (v: string) => void }) {
+  const f = parseFileValue(value);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        onClick={async () => {
+          const file = await pickFile(accept);
+          if (!file) return;
+          setBusy(true);
+          try {
+            onChange(fileValue(await saveFile(file)));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Paperclip size={12} /> {busy ? 'Uploading…' : f ? 'Replace file' : placeholder}
+      </Button>
+      {f ? (
+        <span className="min-w-0 truncate text-xs text-head">
+          {f.name} <span className="text-muted">({fmtSize(f.size)})</span>
+        </span>
+      ) : (
+        <span className="text-xs text-muted">No file chosen</span>
+      )}
+      {f && (
+        <button type="button" aria-label="Remove file" className="text-muted hover:text-danger" onClick={() => onChange('')}>
+          <X size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A select that collects several values as removable chips. Values are comma-separated. */
+export function MultiPick({ value, options, placeholder = 'Add another…', onChange }: { value: string; options: readonly string[]; placeholder?: string; onChange: (v: string) => void }) {
+  const picked = value ? value.split(',').map((x) => x.trim()).filter(Boolean) : [];
+  const rest = options.filter((o) => !picked.includes(o));
+  return (
+    <div className="space-y-1.5">
+      {picked.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {picked.map((p) => (
+            <span key={p} className="inline-flex items-center gap-1 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
+              {p}
+              <button type="button" aria-label={`Remove ${p}`} onClick={() => onChange(picked.filter((x) => x !== p).join(', '))}>
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <Select value="" onChange={(e) => e.target.value && onChange([...picked, e.target.value].join(', '))}>
+        <option value="">{placeholder}</option>
+        {rest.map((o) => (
+          <option key={o}>{o}</option>
+        ))}
+      </Select>
+    </div>
+  );
 }
 
 /**
  * Simple form modal: one input per field, values keyed by field name.
  * Required fields get an asterisk; a required select starts empty with its placeholder.
  */
-export function FormModal({ open, title, fields, initial, submitLabel = 'Save', onClose, onSubmit, validate }: {
+export function FormModal({ open, title, description, fields, initial, submitLabel = 'Save', onClose, onSubmit, validate }: {
   open: boolean;
   title: string;
+  /** Grey line under the title. */
+  description?: string;
   fields: FormField[];
   initial?: Record<string, string>;
   submitLabel?: string;
@@ -388,7 +472,7 @@ export function FormModal({ open, title, fields, initial, submitLabel = 'Save', 
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (open) {
-      setValues(initial ?? Object.fromEntries(fields.map((f) => [f.key, f.options && !f.required ? (f.options[0] ?? '') : ''])));
+      setValues(initial ?? Object.fromEntries(fields.map((f) => [f.key, f.options && !f.required && !f.multi ? (f.options[0] ?? '') : ''])));
       setErrors({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -400,6 +484,7 @@ export function FormModal({ open, title, fields, initial, submitLabel = 'Save', 
   const submit = () => {
     const errs: Record<string, string> = {};
     fields.forEach((f) => {
+      if (f.showIf && !f.showIf(values)) return;
       if (f.required && !(values[f.key] ?? '').trim()) errs[f.key] = `${f.label} is required.`;
     });
     Object.assign(errs, Object.fromEntries(Object.entries(validate?.(values) ?? {}).filter(([k]) => !errs[k])));
@@ -420,13 +505,19 @@ export function FormModal({ open, title, fields, initial, submitLabel = 'Save', 
         </>
       }
     >
-      {fields.map((f) => (
+      {description && <p className="-mt-2 text-xs text-muted">{description}</p>}
+      {fields.filter((f) => !f.showIf || f.showIf(values)).map((f) => (
         <label key={f.key} className="block space-y-1">
+          {f.section && <span className="block pt-1 text-[10px] font-semibold tracking-wider text-muted uppercase">{f.section}</span>}
           <span className="text-[11px] font-semibold text-head">
             {f.label}
             {f.required && <span className="text-danger">*</span>}
           </span>
-          {f.options ? (
+          {f.type === 'file' ? (
+            <FilePick value={values[f.key] ?? ''} accept={f.accept} placeholder={f.placeholder} onChange={(v) => set(f.key, v)} />
+          ) : f.multi && f.options ? (
+            <MultiPick value={values[f.key] ?? ''} options={f.options} placeholder={f.placeholder} onChange={(v) => set(f.key, v)} />
+          ) : f.options ? (
             <Select value={values[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
               {f.required && <option value="">{f.placeholder ?? `Select ${f.label.toLowerCase()}`}</option>}
               {f.options.map((o) => (
@@ -438,6 +529,7 @@ export function FormModal({ open, title, fields, initial, submitLabel = 'Save', 
           ) : (
             <Input type={f.type} value={values[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => set(f.key, e.target.value)} />
           )}
+          {f.hint && <span className="block text-[11px] text-muted">{f.hint}</span>}
           {errors[f.key] && <span className="block text-[11px] text-danger">{errors[f.key]}</span>}
         </label>
       ))}
@@ -471,7 +563,7 @@ export function Drawer({ open, title, onClose, children, footer }: { open: boole
 }
 
 /* ---------- Dropdown menu ---------- */
-export function Menu({ label, items, align = 'left', trigger }: { label?: string; trigger?: ReactNode; items: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean }[]; align?: 'left' | 'right' }) {
+export function Menu({ label, items, align = 'left', trigger }: { label?: string; trigger?: ReactNode; items: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; icon?: ReactNode }[]; align?: 'left' | 'right' }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -499,8 +591,9 @@ export function Menu({ label, items, align = 'left', trigger }: { label?: string
                 setOpen(false);
                 it.onClick();
               }}
-              className={clsx('block w-full px-3 py-1.5 text-left text-xs hover:bg-soft disabled:opacity-40', it.danger ? 'text-danger' : 'text-head')}
+              className={clsx('flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-soft disabled:opacity-40', it.danger ? 'text-danger' : 'text-head')}
             >
+              {it.icon}
               {it.label}
             </button>
           ))}
@@ -512,9 +605,24 @@ export function Menu({ label, items, align = 'left', trigger }: { label?: string
 
 export function Count({ shown, total, noun }: { shown: number; total: number; noun?: string }) {
   return (
-    <span className="text-xs whitespace-nowrap text-muted">
+    <span className="self-center text-xs whitespace-nowrap text-muted">
       {shown} of {total}
       {noun ? ` ${noun}` : ''}
     </span>
   );
+}
+
+/** Shows an image saved with saveFile (e.g. a logo). */
+export function StoredImage({ file, className }: { file: StoredFile; className?: string }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let u: string | undefined;
+    void loadFile(file.id).then((b) => {
+      if (b) setUrl((u = URL.createObjectURL(b)));
+    });
+    return () => {
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [file.id]);
+  return url ? <img src={url} alt={file.name} className={className} /> : null;
 }

@@ -1,10 +1,39 @@
 import { useState } from 'react';
 import clsx from 'clsx';
 import { Check, History, Plus, RefreshCw } from 'lucide-react';
-import { Button, Card, FormModal, PageBody, Pill, Select, Table, Tabs } from '../../components/ui';
+import { Button, Card, FormModal, Modal, PageBody, Pill, Select, Table, Tabs } from '../../components/ui';
+import { fmtDate } from '../../lib/util';
 import { usePage } from '../../store/ui';
 import { toast } from '../../toast/toast';
 import { COLLECTION_POINTS, LEDGER, NOTICES, PROGRAMMES, PURPOSES } from '../../mock/consent';
+import { useApp, type Purpose } from '../../store/app';
+import { useAuth } from '../../auth/useAuth';
+import { submitLabel, withApproval } from '../../approvals/run';
+import { PendingBadge } from '../../approvals/PendingBadge';
+
+const PUBLISH_TASK = 'publish-a-purpose-privacy-notice-or-collection-point';
+
+function publishPurpose(p: Purpose, patch: Partial<Purpose>, reason?: string) {
+  const version = p.status === 'PUBLISHED' ? p.version + 1 : p.version;
+  const next = { ...patch, status: 'PUBLISHED', version, history: [...(p.history ?? []), { version, name: patch.name ?? p.name, data: patch.data ?? p.data, at: new Date().toISOString(), reason }] };
+  withApproval(
+    {
+      taskId: PUBLISH_TASK, target: `purpose:${p.id}`, title: `Publish purpose "${patch.name ?? p.name}" v${next.version}`,
+      changes: [
+        ...(patch.name && patch.name !== p.name ? [{ label: 'Purpose', from: p.name, to: patch.name }] : []),
+        ...(patch.data && patch.data.join(', ') !== p.data.join(', ') ? [{ label: 'Data elements', from: p.data.join(', '), to: patch.data.join(', ') }] : []),
+        { label: 'Status', from: `${p.status} v${p.version}`, to: `PUBLISHED v${next.version}` },
+        ...(reason ? [{ label: 'Reason', to: reason }] : []),
+      ],
+      action: { kind: 'list.update', list: 'purposes', id: p.id, patch: next },
+    },
+    () => {
+      useApp.getState().setRecords({ purposes: useApp.getState().records.purposes.map((x) => (x.id === p.id ? { ...x, ...next } : x)) });
+      toast.success('Purpose published', `${next.name ?? p.name} is now v${next.version}.`);
+    },
+    'publish purpose',
+  );
+}
 
 type Tab = 'purposes' | 'notices' | 'points' | 'ledger';
 const STEPS = ['Select purpose and data', 'Create the notice', 'Connect a channel', 'Review and activate'];
@@ -16,7 +45,10 @@ export function UniversalConsentPage() {
   const [newProg, setNewProg] = useState(false);
   const [amending, setAmending] = useState<(typeof PURPOSES)[number] | null>(null);
   const [tab, setTab] = useState<Tab>('purposes');
-  const [purposes, setPurposes] = useState(PURPOSES);
+  const [historyOf, setHistoryOf] = useState<Purpose | null>(null);
+  const purposes = useApp((s) => s.records.purposes);
+  const setPurposes = (list: Purpose[]) => useApp.getState().setRecords({ purposes: list });
+  const role = useAuth((s) => s.role);
   const [adding, setAdding] = useState(false);
   const prog = programmes.find((p) => p.id === programme)!;
 
@@ -91,15 +123,20 @@ export function UniversalConsentPage() {
                 <Card key={p.id} className="flex items-center gap-3 px-4 py-3">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 text-[13px] font-medium text-head">
-                      {p.name} <Pill tone={p.status === 'PUBLISHED' ? 'green' : 'grey'}>{p.status}</Pill>
+                      {p.name} <Pill tone={p.status === 'PUBLISHED' ? 'green' : 'grey'}>{p.status}</Pill> <PendingBadge target={`purpose:${p.id}`} />
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted">
                       v{p.version} · {p.data.join(', ')}
                     </div>
                   </div>
-                  <button aria-label="History" className="text-muted hover:text-head" onClick={() => toast.info('Version history', `${p.name}: ${p.version} version(s).`)}>
+                  <button aria-label="History" className="text-muted hover:text-head" onClick={() => setHistoryOf(p as Purpose)}>
                     <History size={15} />
                   </button>
+                  {p.status === 'DRAFT' && (
+                    <Button size="sm" onClick={() => publishPurpose(p, {})}>
+                      {submitLabel(role, PUBLISH_TASK, 'Publish')}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
@@ -170,12 +207,13 @@ export function UniversalConsentPage() {
       />
       <FormModal
         open={newProg}
-        title="New programme"
+        title="New consent programme"
+        description="Group related purposes, notices, collection points and evidence for one audience."
         submitLabel="Create programme"
+        initial={{ name: '', people: 'Customers' }}
         fields={[
-          { key: 'name', label: 'Programme name', required: true, placeholder: 'e.g. Employee communications' },
-          { key: 'channel', label: 'First channel', options: ['Web', 'Mobile app', 'Email', 'Call centre', 'In store'] },
-          { key: 'description', label: 'Description', textarea: true },
+          { key: 'name', label: 'Programme name', required: true, placeholder: 'Customer communications', hint: 'Use a name that consent owners and auditors will recognise.' },
+          { key: 'people', label: 'People covered', options: ['Customers', 'Employees', 'Applicants', 'Prospects', 'Members'], hint: "This becomes the programme's identity namespace." },
         ]}
         onClose={() => setNewProg(false)}
         onSubmit={(v) => {
@@ -189,7 +227,7 @@ export function UniversalConsentPage() {
       <FormModal
         open={!!amending}
         title={`Amend · ${amending?.name ?? ''}`}
-        submitLabel="Publish amendment"
+        submitLabel={submitLabel(role, PUBLISH_TASK, 'Publish amendment')}
         initial={amending ? { name: amending.name, data: amending.data.join(', '), reason: '' } : undefined}
         fields={[
           { key: 'name', label: 'Purpose', required: true },
@@ -199,11 +237,28 @@ export function UniversalConsentPage() {
         onClose={() => setAmending(null)}
         onSubmit={(v) => {
           const p = amending!;
-          setPurposes(purposes.map((x) => (x.id === p.id ? { ...x, name: v.name!, data: v.data!.split(',').map((d) => d.trim()).filter(Boolean), version: x.version + 1, status: 'PUBLISHED' } : x)));
           setAmending(null);
-          toast.success('Purpose amended', `${v.name} is now v${p.version + 1}.`);
+          publishPurpose(p as Purpose, { name: v.name!, data: v.data!.split(',').map((d) => d.trim()).filter(Boolean) }, v.reason);
         }}
       />
+      <Modal open={!!historyOf} title={`Version history · ${historyOf?.name ?? ''}`} onClose={() => setHistoryOf(null)} width={560}>
+        {historyOf && (
+          <Table head={['Version', 'Purpose', 'Data elements', 'Published', 'Reason']}>
+            {[...(historyOf.history?.length ? historyOf.history : [{ version: historyOf.version, name: historyOf.name, data: historyOf.data, at: '', reason: 'Seeded version' }])].reverse().map((h, i) => (
+              <tr key={h.version + h.at}>
+                <td className="font-mono text-[11px]">
+                  v{h.version} {i === 0 && <Pill tone="blue">Current</Pill>}
+                </td>
+                <td>{h.name}</td>
+                <td>{h.data.join(', ')}</td>
+                <td className="text-muted">{h.at ? fmtDate(h.at) : '—'}</td>
+                <td>{h.reason || '—'}</td>
+              </tr>
+            ))}
+          </Table>
+        )}
+        {historyOf?.status === 'DRAFT' && <p className="mt-2 text-[11px] text-muted">A draft is open. It becomes a new version when published.</p>}
+      </Modal>
     </PageBody>
   );
 }

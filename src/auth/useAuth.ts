@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Capability, Role } from './permissions';
 import { can } from './permissions';
+import { ROLES } from './roles';
 
 interface AuthState {
   userId: string | null;
@@ -27,7 +28,14 @@ export const useAuth = create<AuthState>()(
       grant: (cap) => set({ grantedOverrides: Array.from(new Set([...get().grantedOverrides, cap])) }),
       setOverrides: (caps) => set({ grantedOverrides: caps }),
     }),
-    { name: 'dutro-auth' },
+    {
+      name: 'dutro-auth',
+      // A saved session for a role that no longer exists (e.g. Entity Owner) is signed out.
+      merge: (saved, current) => {
+        const s = (saved ?? {}) as Partial<AuthState>;
+        return s.role && !ROLES.includes(s.role) ? current : { ...current, ...s };
+      },
+    },
   ),
 );
 

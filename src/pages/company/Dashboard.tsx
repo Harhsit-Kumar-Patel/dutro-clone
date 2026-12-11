@@ -2,6 +2,8 @@ import { Link, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { Avatar, Bar, Card, ComingSoon, PageBody, SectionLabel, Table } from '../../components/ui';
 import { usePage } from '../../store/ui';
+import { useAwaitingMe } from '../../approvals/store';
+import { ReviewQueue } from '../../approvals/ReviewQueue';
 import { useApp } from '../../store/app';
 import { CONTROLS } from '../../mock/controls';
 import { DEPARTMENTS } from '../../mock/companies';
@@ -34,7 +36,8 @@ export function FeedRow({ f }: { f: (typeof FEED)[number] }) {
 export function DashboardPage() {
   usePage('Governance Overview', 'Strategic privacy analysis');
   const { companyId } = useParams();
-  const pendingApprovals = useApp((s) => s.lawUnlocks.filter((l) => l.status === 'Pending').length + s.accessRequests.filter((r) => r.status === 'Pending').length);
+  const lastCompanyId = useApp((s) => s.lastCompanyId);
+  const pendingApprovals = useAwaitingMe(lastCompanyId).length;
   const compliant = CONTROLS.filter((c) => c.status === 'Compliant').length;
   const openGaps = GAPS.filter((g) => g.status !== 'Closed');
   const sevs = ['Critical', 'High', 'Medium', 'Low'] as const;
@@ -49,6 +52,9 @@ export function DashboardPage() {
         <Tile label="Open Risks" value={RISKS.length} sub="No risks recorded" />
         <Tile label="Pending Approvals" value={pendingApprovals} sub="Awaiting your review" />
       </div>
+
+      <SectionLabel>Reviews</SectionLabel>
+      <ReviewQueue companyId={lastCompanyId} />
 
       <SectionLabel>Module completion</SectionLabel>
       <div className="grid grid-cols-2 divide-x divide-hair border-y border-hair md:grid-cols-4">

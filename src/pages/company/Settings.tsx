@@ -1,37 +1,140 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Clock, KeyRound, Lock, Plus } from 'lucide-react';
+import clsx from 'clsx';
+import { ChevronRight, Clock, KeyRound, Lock, Plus } from 'lucide-react';
 import { Avatar, Button, Card, Field, FormModal, Input, PageBody, Pill, Tabs } from '../../components/ui';
 import { usePage } from '../../store/ui';
 import { toast } from '../../toast/toast';
-import { requestDetails, useApp, useCurrentUser } from '../../store/app';
+import { hashPassword, requestDetails, useApp, useCurrentUser } from '../../store/app';
 import { userById } from '../../mock/users';
 import { Link } from 'react-router-dom';
 import { useUi } from '../../store/ui';
 import { fmtDate } from '../../lib/util';
 import { useAuth } from '../../auth/useAuth';
+import { ReviewQueue } from '../../approvals/ReviewQueue';
 import { ROLE_LABELS } from '../../auth/permissions';
 import { companyById } from '../../mock/companies';
 
 type Tab = 'profile' | 'account' | 'security' | 'notifications';
 
-const NOTIF_GROUPS: [string, string[]][] = [
-  ['Workspace & Evidence', ['Mentions', 'Evidence activity', 'Evidence verification', 'New channel messages']],
-  ['Compliance', ['Gap assigned to me', 'Control status changes', 'Policy review due']],
-  ['Access', ['Access request decisions', 'Role changes']],
+/** Notification events from the live Notification Preferences page. Events with sub-events show "n of m on" and expand. */
+interface NotifEvent { name: string; desc: string; subs?: string[]; on?: number; required?: boolean }
+const NOTIF_GROUPS: [string, NotifEvent[]][] = [
+  ['Workspace & Evidence', [
+    { name: 'Mentions', desc: 'When someone @mentions you in a workspace note.' },
+    { name: 'Evidence activity', desc: 'A file is uploaded to the Evidence Bank.' },
+    { name: 'Evidence verification', desc: 'Verification is requested or withdrawn, or a reviewer verifies evidence or requests changes.', subs: ['Verification requested', 'Verification withdrawn', 'Evidence verified', 'Changes requested'], on: 2 },
+    { name: 'Evidence expiry', desc: 'A piece of evidence is expiring soon or has expired.' },
+  ]],
+  ['Privacy & Risk', [
+    { name: 'Compliance gaps', desc: 'A gap is added to the register, or accepted.', subs: ['Gap added', 'Gap accepted'], on: 1 },
+    { name: 'ROPA gap analysis', desc: 'An AI gap-analysis run finishes or fails.', subs: ['Run finished', 'Run failed'], on: 1 },
+    { name: 'Privacy impact assessments', desc: 'A PIA finishes or fails.', subs: ['PIA finished', 'PIA failed'], on: 1 },
+    { name: 'Website privacy scans', desc: 'A website audit is queued, completes, or fails.', subs: ['Scan completed', 'Scan failed'], on: 1 },
+    { name: 'Controls', desc: "Control mapping finishes, or a control's status changes." },
+    { name: 'Law unlock requests', desc: 'Someone asks to view a locked law in Regulatory Intelligence, or the request is approved or declined.', subs: ['Unlock requested', 'Request approved', 'Request declined'], on: 1 },
+  ]],
+  ['Vendor & Policy', [
+    { name: 'Vendors', desc: 'A vendor is added, or its risk rating changes.', subs: ['Vendor added', 'Risk rating changed'], on: 1 },
+    { name: 'Policy workflow', desc: 'A policy is submitted, approved, archived, or AI-drafted.', subs: ['Policy submitted', 'Policy approved', 'Policy archived', 'AI draft ready'], on: 1 },
+    { name: 'Policy review reminders', desc: 'A policy review is coming due or is overdue.' },
+  ]],
+  ['Reports & System', [
+    { name: 'Report exports', desc: 'An exported report finishes generating or fails.' },
+    { name: 'Meeting minutes', desc: 'AI-generated minutes of meeting are ready.' },
+  ]],
+  ['Account & Security', [
+    { name: 'Account status', desc: 'Your registration, approval, suspension, or reactivation.' },
+    { name: 'Role & permission changes', desc: 'An admin changes your role or your permissions.' },
+    { name: 'New user registrations', desc: 'A new user registers and needs approval. (Admins only.)' },
+    { name: 'Security alerts', desc: "A suspicious session is revoked and you're signed out everywhere.", required: true },
+  ]],
 ];
+const notifDefaults = () =>
+  Object.fromEntries(NOTIF_GROUPS.flatMap(([, items]) => items.flatMap((e) => (e.subs ? e.subs.map((x, i) => [`${e.name}/${x}`, i < (e.on ?? 0)]) : [[e.name, true]]))));
+
+function NotificationPreferences() {
+  const [prefs, setPrefs] = useState<Record<string, boolean>>(notifDefaults);
+  const [open, setOpen] = useState<string[]>([]);
+  const set = (patch: Record<string, boolean>, label: string) => {
+    setPrefs({ ...prefs, ...patch });
+    toast.success('Preference saved', label);
+  };
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5">
+        <div>
+          <h3 className="text-[13px] font-semibold text-head">Notification Preferences</h3>
+          <p className="mt-0.5 text-xs text-muted">Manage how and when you receive alerts from the platform.</p>
+        </div>
+        <Button variant="outline" onClick={() => { setPrefs(notifDefaults()); toast.success('Preferences reset to defaults'); }}>
+          Reset to Defaults
+        </Button>
+      </div>
+      <div className="mt-4 grid grid-cols-[1fr_80px] border-y border-hair bg-soft/60 px-5 py-2.5 text-[10px] font-semibold tracking-wider text-muted uppercase">
+        <span>Notification</span>
+        <span className="text-center">Email</span>
+      </div>
+      {NOTIF_GROUPS.map(([group, items]) => (
+        <div key={group}>
+          <div className="px-5 pt-4 pb-1 text-[11px] font-semibold text-head">{group}</div>
+          {items.map((e) => {
+            const keys = e.subs ? e.subs.map((x) => `${e.name}/${x}`) : [e.name];
+            const on = keys.filter((k) => prefs[k]).length;
+            const expanded = open.includes(e.name);
+            return (
+              <div key={e.name}>
+                <div className="grid grid-cols-[1fr_80px] items-center px-5 py-2 text-xs">
+                  <div>
+                    <button className={clsx('text-left font-medium text-head', e.subs && 'hover:text-primary')} onClick={() => e.subs && setOpen(expanded ? open.filter((x) => x !== e.name) : [...open, e.name])}>
+                      {e.subs && <ChevronRight size={11} className={clsx('mr-1 inline transition-transform', expanded && 'rotate-90')} />}
+                      {e.name}
+                    </button>
+                    <div className="text-[11px] text-muted">
+                      {e.desc}
+                      {e.subs && ` · ${on} of ${keys.length} on`}
+                      {e.required && ' · Required'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label={`Email: ${e.name}`}
+                    className="mx-auto h-3.5 w-3.5 accent-primary"
+                    disabled={e.required}
+                    checked={e.required || on === keys.length}
+                    ref={(el) => {
+                      if (el) el.indeterminate = on > 0 && on < keys.length;
+                    }}
+                    onChange={(ev) => set(Object.fromEntries(keys.map((k) => [k, ev.target.checked])), e.name)}
+                  />
+                </div>
+                {expanded &&
+                  e.subs!.map((x) => (
+                    <label key={x} className="grid grid-cols-[1fr_80px] items-center py-1.5 pr-5 pl-10 text-[11.5px] text-head">
+                      {x}
+                      <input type="checkbox" className="mx-auto h-3.5 w-3.5 accent-primary" checked={!!prefs[`${e.name}/${x}`]} onChange={(ev) => set({ [`${e.name}/${x}`]: ev.target.checked }, `${e.name}: ${x}`)} />
+                    </label>
+                  ))}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      <div className="h-4" />
+    </Card>
+  );
+}
 
 export function SettingsPage() {
   usePage('Settings', 'Manage your account');
   const user = useCurrentUser()!;
   const role = useAuth((s) => s.role)!;
+  const lastCompanyId = useApp((st) => st.lastCompanyId);
   const roleLabel = ROLE_LABELS[role];
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'profile';
   const [name, setName] = useState(user.name);
   const [phone, setPhone] = useState(user.phone);
-  const defaults = () => Object.fromEntries(NOTIF_GROUPS.flatMap(([, items]) => items.map((i) => [i, i !== 'New channel messages'])));
-  const [prefs, setPrefs] = useState<Record<string, boolean>>(defaults);
   const [pwOpen, setPwOpen] = useState(false);
 
   return (
@@ -73,10 +176,25 @@ export function SettingsPage() {
                 <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
               </Field>
               <div>
-                <Button onClick={() => toast.success('Profile saved', 'Prototype: changes are not persisted.')}>Save Profile</Button>
+                <Button
+                  disabled={!name.trim() || (name === user.name && phone === user.phone)}
+                  onClick={() => {
+                    if (phone && !/^[+\d][\d\s()-]{6,}$/.test(phone)) return toast.error('Check the phone number', 'Use digits, spaces, brackets or a leading +.');
+                    useApp.getState().editProfile(user.id, { name: name.trim(), phone: phone.trim() });
+                    toast.success('Profile saved');
+                  }}
+                >
+                  Save Profile
+                </Button>
               </div>
             </div>
           </Card>
+        )}
+        {tab === 'profile' && (
+          <div className="mt-6">
+            <h3 className="mb-3 text-[13px] font-semibold text-head">Reviews</h3>
+            <ReviewQueue companyId={lastCompanyId} />
+          </div>
         )}
         {tab === 'profile' && (role === 'enterprise_admin' ? <IncomingAccessRequests /> : <MyAccessRequests />)}
         {tab === 'account' && (
@@ -125,31 +243,7 @@ export function SettingsPage() {
             <Button onClick={() => setPwOpen(true)}>Update Password</Button>
           </Card>
         )}
-        {tab === 'notifications' && (
-          <Card>
-            <div className="grid grid-cols-[1fr_80px] border-b border-hair bg-soft/60 px-5 py-2.5 text-[10px] font-semibold tracking-wider text-muted uppercase">
-              <span>Notification</span>
-              <span className="text-center">Email</span>
-            </div>
-            {NOTIF_GROUPS.map(([group, items]) => (
-              <div key={group}>
-                <div className="px-5 pt-4 pb-1 text-[11px] font-semibold text-head">{group}</div>
-                {items.map((i) => (
-                  <label key={i} className="grid grid-cols-[1fr_80px] items-center px-5 py-2 text-xs text-ink">
-                    {i}
-                    <input type="checkbox" className="mx-auto h-3.5 w-3.5 accent-primary" checked={prefs[i]} onChange={(e) => setPrefs({ ...prefs, [i]: e.target.checked })} />
-                  </label>
-                ))}
-              </div>
-            ))}
-            <div className="flex justify-end gap-2 border-t border-hair px-5 py-3">
-              <Button variant="outline" onClick={() => setPrefs(defaults())}>
-                Reset to Defaults
-              </Button>
-              <Button onClick={() => toast.success('Preferences saved')}>Save</Button>
-            </div>
-          </Card>
-        )}
+        {tab === 'notifications' && <NotificationPreferences />}
       </div>
       <FormModal
         open={pwOpen}
@@ -168,9 +262,12 @@ export function SettingsPage() {
           return e;
         }}
         onClose={() => setPwOpen(false)}
-        onSubmit={() => {
+        onSubmit={async (v) => {
+          const saved = useApp.getState().passwords[user.email.toLowerCase()];
+          if (saved && saved !== (await hashPassword(v.current!))) return toast.error('Current password is incorrect', 'Nothing was changed.');
+          useApp.getState().setPassword(user.email, await hashPassword(v.next!));
           setPwOpen(false);
-          toast.success('Password updated', 'Prototype: nothing was stored.');
+          toast.success('Password updated', 'Use it the next time you sign in.');
         }}
       />
     </PageBody>

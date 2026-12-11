@@ -22,17 +22,36 @@ export const SSO_ORGS = [
 ];
 
 export const REG_CARDS = [
-  { key: 'kb', title: 'Knowledge base', body: 'Read legal text article by article, with commentary and cross references.', locked: false },
-  { key: 'cases', title: 'Case Laws', body: 'Browse GDPR judgments and the obligations they interpret.', locked: false },
-  { key: 'framework', title: 'Control Framework', body: 'See which controls are mapped to each legal obligation.', locked: false },
-  { key: 'penalty', title: 'Penalty Tracker', body: 'Track fines and enforcement actions by regulator.', locked: true },
+  { key: 'kb', title: 'Knowledge base', body: 'Legal text, article by article', locked: false },
+  { key: 'cases', title: 'Case Laws', body: 'GDPR judgments with the principle they establish and articles cited', locked: false },
+  { key: 'framework', title: 'Control Framework', body: 'Mapped controls linked to the obligations they satisfy', locked: false },
+  { key: 'penalty', title: 'Penalty Tracker', body: 'Coming soon — enforcement actions and fine amounts by regulator', locked: true },
+  { key: 'playground', title: 'Playground', body: 'Test and validate tools before their data goes live — results are not saved', locked: false },
 ];
 
-export const LAWS = [
-  { id: 'gdpr', name: 'EU GDPR 2016', articles: 99, unlocked: true },
-  { id: 'dpdp', name: 'India DPDP Act 2023', articles: 44, unlocked: true },
-  { id: 'ccpa', name: 'California CCPA 2018', articles: 28, unlocked: true },
-  { id: 'ukdpa', name: 'UK Data Protection Act 2018', articles: 215, unlocked: false },
+/** Knowledge base laws by jurisdiction, as listed on the live site. `count` is empty for "Coming soon". */
+export const LAWS: { id: string; name: string; jurisdiction: string; region: string; count?: string; unlocked: boolean }[] = [
+  { id: 'ccpa', name: 'California CCPA 2018', jurisdiction: 'United States', region: 'California', count: '83 sections', unlocked: true },
+  { id: 'cpra', name: 'California CPRA 2023', jurisdiction: 'United States', region: 'California', unlocked: false },
+  { id: 'nist', name: 'NIST DPF 2020', jurisdiction: 'United States', region: 'United States', unlocked: false },
+  { id: 'gdpr', name: 'EU GDPR 2018', jurisdiction: 'European Union', region: 'European Union', count: '99 articles', unlocked: true },
+  { id: 'gdpr-rec', name: 'EU GDPR Recitals 2016', jurisdiction: 'European Union', region: 'European Union', unlocked: false },
+  { id: 'aiact', name: 'EU AI Act 2024', jurisdiction: 'European Union', region: 'European Union', unlocked: false },
+  { id: 'dsa', name: 'EU DSA 2022', jurisdiction: 'European Union', region: 'European Union', unlocked: false },
+  { id: 'edpb', name: 'EU EDPB Guidelines (WP29) 2018', jurisdiction: 'European Union', region: 'European Union', unlocked: false },
+  { id: 'eprivacy', name: 'EU ePrivacy Directive 2002', jurisdiction: 'European Union', region: 'European Union', unlocked: false },
+  { id: 'dpdpa', name: 'Indian DPDPA 2023', jurisdiction: 'India', region: 'India', count: '44 sections', unlocked: true },
+  { id: 'dpdp-rules', name: 'Indian DPDP Rules 2025', jurisdiction: 'India', region: 'India', unlocked: false },
+  { id: 'lgpd', name: 'Brazil LGPD 2018', jurisdiction: 'Brazil', region: 'Brazil', unlocked: false },
+  { id: 'pipeda', name: 'Canada PIPEDA 2000', jurisdiction: 'Canada', region: 'Canada', unlocked: false },
+  { id: 'quebec', name: 'Canada Quebec Law 25 2021', jurisdiction: 'Canada', region: 'Quebec', unlocked: false },
+  { id: 'lfpdppp', name: 'Mexico LFPDPPP 2025', jurisdiction: 'Mexico', region: 'Mexico', unlocked: false },
+  { id: 'ukdpa', name: 'UK DPA 2018', jurisdiction: 'United Kingdom', region: 'United Kingdom', unlocked: false },
+  { id: 'duaa', name: 'UK DUAA 2025', jurisdiction: 'United Kingdom', region: 'United Kingdom', unlocked: false },
+  { id: 'ukgdpr', name: 'UK GDPR 2021', jurisdiction: 'United Kingdom', region: 'United Kingdom', unlocked: false },
+  { id: 'ico', name: 'UK ICO Guidance', jurisdiction: 'United Kingdom', region: 'United Kingdom', unlocked: false },
+  { id: 'pecr', name: 'UK PECR 2003', jurisdiction: 'United Kingdom', region: 'United Kingdom', unlocked: false },
+  { id: 'iso27701', name: 'ISO/IEC 27701:2025', jurisdiction: 'International', region: 'International', unlocked: false },
 ];
 
 export const CASE_LAWS = [

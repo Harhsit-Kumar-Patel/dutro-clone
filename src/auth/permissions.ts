@@ -1,12 +1,22 @@
 import { useAuth } from './useAuth';
+import { APPROVAL_RULES } from '../approvals/rules.generated';
 
-export type Role = 'dpo' | 'enterprise_admin';
+import { ROLES, type Role } from './roles';
 
-export const ROLES: Role[] = ['dpo', 'enterprise_admin'];
+export { ROLES, type Role };
 
 export const ROLE_LABELS: Record<Role, string> = {
-  dpo: 'DPO',
   enterprise_admin: 'Enterprise Admin',
+  dpo: 'DPO',
+  program_owner: 'Program Owner',
+  consultant: 'Consultant',
+  dept_owner: 'Dept Owner',
+  dept_poc: 'Dept POC',
+};
+
+/** Approval ladder (proposed in the DUTRO Mechanism Sheet). Higher can act without approval. */
+export const ROLE_RANK: Record<Role, number> = {
+  dept_poc: 2, dept_owner: 3, consultant: 4.5, program_owner: 5, dpo: 6, enterprise_admin: 7,
 };
 
 /** Every gated capability. Anything not listed here is allowed for every role. */
@@ -95,10 +105,47 @@ export const CAPABILITY_CONTEXT: Record<Capability, CapabilityContext> = {
 
 const every = (value: boolean) => Object.fromEntries(CAPABILITIES.map((c) => [c, value])) as Record<Capability, boolean>;
 
+const only = (...caps: Capability[]) => ({ ...every(false), ...Object.fromEntries(caps.map((c) => [c, true])) }) as Record<Capability, boolean>;
+
+/**
+ * Direct permissions per role. DPO mirrors the live product (every gated action refused).
+ * The other roles follow the UI Guide for actions that are not covered by an approval rule.
+ */
 export const MATRIX: Record<Role, Record<Capability, boolean>> = {
   enterprise_admin: every(true),
   dpo: every(false),
+  program_owner: only('legalEntity.view', 'legalEntity.add', 'department.add', 'nav.riskRegister', 'nav.policyCentre'),
+  consultant: only('legalEntity.view', 'legalEntity.add', 'department.add', 'nav.riskRegister', 'nav.policyCentre'),
+  dept_owner: only('nav.riskRegister'),
+  dept_poc: only('nav.riskRegister'),
 };
+
+/** Gated buttons whose change goes through an approval task (ids from rules.generated.ts). */
+export const CAPABILITY_APPROVAL: Partial<Record<Capability, string>> = {
+  'company.edit': 'edit-company-details',
+  'department.edit': 'edit-a-department',
+  'control.add': 'add-or-delete-a-single-control',
+  'control.importMaster': 'import-framework-controls-spreadsheet-or-master-db',
+  'gap.add': 'add-or-edit-a-gap',
+  'gap.edit': 'add-or-edit-a-gap',
+  // Approvers of policies and risks need the page to review them in place.
+  'nav.policyCentre': 'send-a-policy-for-review-approve-and-publish-it',
+  'nav.riskRegister': 'add-or-edit-a-risk',
+};
+
+/**
+ * How a role may carry out an approval task:
+ * - 'submit': its change is held until approved (role is listed under Submitted by),
+ * - 'direct': no approval needed (Level 1, Level 2 or higher on the ladder),
+ * - 'denied': the role takes no part in the task.
+ */
+export function approvalMode(role: Role | null, taskId: string): 'submit' | 'direct' | 'denied' {
+  const rule = APPROVAL_RULES.find((r) => r.id === taskId);
+  if (!role || !rule) return 'denied';
+  if (rule.submittedBy.includes(role)) return 'submit';
+  if (role === rule.l1 || role === rule.l2 || ROLE_RANK[role] >= ROLE_RANK[rule.l1]) return 'direct';
+  return 'denied';
+}
 
 /**
  * True when the role has the capability, or when it has been granted at runtime
@@ -106,5 +153,7 @@ export const MATRIX: Record<Role, Record<Capability, boolean>> = {
  */
 export function can(role: Role | null, cap: Capability, overrides: readonly Capability[] = useAuth.getState().grantedOverrides): boolean {
   if (!role) return false;
-  return MATRIX[role][cap] || overrides.includes(cap);
+  if (MATRIX[role][cap] || overrides.includes(cap)) return true;
+  const task = CAPABILITY_APPROVAL[cap];
+  return !!task && approvalMode(role, task) !== 'denied';
 }

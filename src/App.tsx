@@ -5,10 +5,11 @@ import { AppShell } from './layouts/AppShell';
 import { ToastProvider } from './toast/ToastProvider';
 import { EmptyState, PageBody } from './components/ui';
 import { useApp } from './store/app';
+import { syncEvidenceDecisions, useApprovals } from './approvals/store';
 import { useAuth, useCan } from './auth/useAuth';
 import { usePage } from './store/ui';
 import type { Capability } from './auth/permissions';
-import { ForgotPasswordPage, LegalPage, LoginPage, RegisterPage, landingFor } from './pages/auth/AuthPages';
+import { ForgotPasswordPage, LegalPage, LoginPage, RegisterPage, ResetPasswordPage, landingFor } from './pages/auth/AuthPages';
 import { CompaniesPage } from './pages/company/Companies';
 import { CompanyProfilePage } from './pages/company/CompanyProfile';
 import { FrameworkPage } from './pages/company/Framework';
@@ -17,10 +18,12 @@ import { LineagePage } from './pages/company/Lineage';
 import { WorkspacePage } from './pages/company/Workspace';
 import { DiscoveryPage, ProcessRecordPage } from './pages/company/Discovery';
 import { EvidencePage, GapsPage, RisksPage, VendorsPage } from './pages/company/Registers';
+import { OrgAssessmentPage } from './pages/company/OrgAssessment';
 import { ComplianceLogPage, RegulatoryPage, ReportsPage } from './pages/company/Insights';
 import { PoliciesPage } from './pages/company/Policies';
 import { UniversalConsentPage } from './pages/company/UniversalConsent';
 import { SettingsPage } from './pages/company/Settings';
+import { ApprovalsPage } from './pages/company/Approvals';
 import {
   CookieBanner, CookieDashboard, CookieDomains, CookieIntegrations, CookieInventory, CookieLedger, CookiePolicy,
   CookieReleases, CookieScans, CookieTesting,
@@ -69,6 +72,15 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+  // Apply approval decisions to the evidence they cover (also catches decisions made before this was saved).
+  const requests = useApprovals((s) => s.requests);
+  useEffect(() => {
+    syncEvidenceDecisions();
+  }, [requests]);
+  const uiScale = useApp((s) => s.uiScale);
+  useEffect(() => {
+    document.documentElement.style.zoom = uiScale === 100 ? '' : `${uiScale}%`;
+  }, [uiScale]);
 
   return (
     <ToastProvider>
@@ -77,6 +89,7 @@ export function App() {
         <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
         <Route path="/register" element={<PublicOnly><RegisterPage /></PublicOnly>} />
         <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
+        <Route path="/reset-password" element={<PublicOnly><ResetPasswordPage /></PublicOnly>} />
         <Route path="/legal/:doc" element={<LegalPage />} />
         {['privacy-notice', 'cookie-policy', 'terms-of-service', 'disclaimer'].map((d) => (
           <Route key={d} path={`/${d}`} element={<Navigate to={`/legal/${d}`} replace />} />
@@ -102,6 +115,7 @@ export function App() {
           <Route path="discovery/:deptId/process/:processId" element={<ProcessRecordPage />} />
           <Route path="vendors" element={<VendorsPage />} />
           <Route path="evidence" element={<EvidencePage />} />
+          <Route path="org-assessment" element={<OrgAssessmentPage />} />
           <Route path="gaps" element={<GapsPage />} />
           <Route path="risks" element={<Gate cap="nav.riskRegister" title="Risk Register" subtitle="Risk identification & tracking"><RisksPage /></Gate>} />
           <Route path="reports" element={<ReportsPage />} />
@@ -110,6 +124,7 @@ export function App() {
           <Route path="regulatory" element={<RegulatoryPage />} />
           <Route path="consent" element={<UniversalConsentPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="cookie">
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<CookieDashboard />} />

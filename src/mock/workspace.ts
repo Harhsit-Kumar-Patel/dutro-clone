@@ -15,7 +15,8 @@ export interface Message {
   handle: string;
   at: string;
   text: string;
-  attachment?: { name: string; size: string; type: string };
+  /** `id` points at the stored bytes for files attached in this browser. */
+  attachment?: { name: string; size: string; type: string; id?: string };
 }
 
 export const CHANNELS: Channel[] = [

@@ -4,13 +4,14 @@ import clsx from 'clsx';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, Compass, Cookie, FileText, FolderArchive, FolderKanban,
   Gavel, GitBranch, Globe2, Layers, LayoutDashboard, LayoutGrid, MessageSquare, Scale, ScrollText, Settings,
-  ShieldAlert, SearchCheck, Sparkles, Store, UserCog, Users, BadgeCheck,
+  ShieldAlert, SearchCheck, Sparkles, Store, UserCog, Users, BadgeCheck, ClipboardCheck, ClipboardList,
 } from 'lucide-react';
 import { Wordmark } from '../components/Wordmark';
 import { SoonPill } from '../components/ui';
 import { useApp, useCompany } from '../store/app';
 import { useCan } from '../auth/useAuth';
 import { DEPARTMENTS } from '../mock/companies';
+import { useAwaitingMe } from '../approvals/store';
 
 function Section({ label, children, collapsed }: { label: string; children: ReactNode; collapsed: boolean }) {
   const [open, setOpen] = useState(true);
@@ -63,6 +64,7 @@ export function Sidebar({ companyId }: { companyId: string }) {
   const canRisk = useCan('nav.riskRegister');
   const canPolicy = useCan('nav.policyCentre');
   const isAdmin = useCan('nav.admin');
+  const awaiting = useAwaitingMe(companyId).length;
   const nav = useNavigate();
   const [discoveryOpen, setDiscoveryOpen] = useState(true);
   const c = `/c/${companyId}`;
@@ -121,7 +123,7 @@ export function Sidebar({ companyId }: { companyId: string }) {
         </Section>
 
         <Section label="Risk Landscape" collapsed={collapsed}>
-          {!collapsed && <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted">Org-Wide Gap Assessment</div>}
+          <Item to={`${c}/org-assessment`} icon={<ClipboardList size={ic} />} label="Org-Wide Gap Assessment" collapsed={collapsed} />
           <Item to={`${c}/gaps`} icon={<SearchCheck size={ic} />} label="Gap Analysis" collapsed={collapsed} />
           {canRisk ? <Item to={`${c}/risks`} icon={<ShieldAlert size={ic} />} label="Risk Register" collapsed={collapsed} /> : <SoonItem icon={<ShieldAlert size={ic} />} label="Risk Register" collapsed={collapsed} />}
           <Item to={`${c}/reports`} icon={<BarChart3 size={ic} />} label="Reports" collapsed={collapsed} />
@@ -139,6 +141,15 @@ export function Sidebar({ companyId }: { companyId: string }) {
         </Section>
 
         <Section label="Administration" collapsed={collapsed}>
+          <NavLink to={`${c}/approvals`} title={collapsed ? 'Approvals' : undefined} className={({ isActive }) => itemCls(isActive, collapsed)}>
+            <ClipboardCheck size={ic} />
+            {!collapsed && <span className="flex-1 truncate">Approvals</span>}
+            {awaiting > 0 && (
+              <span aria-label={`${awaiting} awaiting your approval`} className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-bold text-white">
+                {awaiting}
+              </span>
+            )}
+          </NavLink>
           {isAdmin ? (
             <>
               <Item to="/admin" end icon={<LayoutDashboard size={ic} />} label="Admin Panel" collapsed={collapsed} />
